@@ -137,3 +137,6 @@ build/
 
 # Ngrok
 ngrok/
+
+.venv
+report/
