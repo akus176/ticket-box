@@ -71,6 +71,27 @@ graph TB
     Mobile -.->|Xác thực chữ ký số offline| Mobile
 ```
 
+### Ánh xạ Module Kiến trúc vào cấu trúc thư mục Mã nguồn (Code Mapping)
+
+Để chuẩn bị cho buổi báo cáo chi tiết về mã nguồn, bảng dưới đây ánh xạ từng thành phần/module trong sơ đồ kiến trúc tổng thể đến thư mục/tập tin code tương ứng trong hệ thống:
+
+| Thành phần trong sơ đồ | Thư mục / Package mã nguồn | Các file chính & Vai trò |
+| :--- | :--- | :--- |
+| **Tầng Web Client** | [`ticketbox-web/`](ticketbox-web) | Giao diện khán giả (`ticketbox-web/src/app/concerts`) và Admin Dashboard (`ticketbox-web/src/app/admin`) viết bằng Next.js. |
+| **Tầng Mobile App** | [`ticketbox-checker/`](ticketbox-checker) | React Native/Expo app. SQLite local-first (`ticketbox-checker/src/db`), logic quét QR offline (`ticketbox-checker/src/service`). |
+| **Nginx Proxy** | [`nginx/`](nginx) | Cấu hình định tuyến `/api/**` sang Monolith API và các trang giao diện sang Web App tại [`nginx.conf`](nginx/nginx.conf). |
+| **Module Auth & RBAC** | [`com.ticketbox.auth`](api/src/main/java/com/ticketbox/auth) | Đăng ký, đăng nhập, bảo quyền qua JWT và `SecurityConfig`. Xử lý nâng cấp token (`authVersion`) để thu hồi quyền từ xa. |
+| **Module Waiting Room** | [`com.ticketbox.ticket` (Queue)](api/src/main/java/com/ticketbox/ticket/service) | [`QueueAdmissionService.java`](api/src/main/java/com/ticketbox/ticket/service/QueueAdmissionService.java), `RedisQueueStore.java` - Logic hàng đợi FIFO trên Redis, cấp token hàng chờ khi mở bán. |
+| **Module Purchase & Idempotency** | [`com.ticketbox.ticket` (Purchase)](api/src/main/java/com/ticketbox/ticket/service) | [`TicketPurchaseService.java`](api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java), `PurchaseLimitCounter.java`, `OrderExpiryService.java` - Logic đặt vé, trừ kho, chống overselling, và dọn dẹp đơn hết hạn. |
+| **Module Payment Callback** | [`com.ticketbox.payment`](api/src/main/java/com/ticketbox/payment) | Xử lý redirect và Webhook (IPN/Callback) từ MoMo/VNPAY. Cấu hình Circuit Breaker bảo vệ thanh toán. |
+| **Module Check-in & Sync** | [`com.ticketbox.checkin`](api/src/main/java/com/ticketbox/checkin) | Soát vé phía server. Nhận sync batch từ mobile, xử lý ghi nhận check-in trùng lặp (`checkin_conflicts`), phân quyền ca trực cho checker. |
+| **Module AI Bio** | [`com.ticketbox.aibio`](api/src/main/java/com/ticketbox/aibio) | Trích xuất PDF press-kit bằng Apache PDFBox và sinh bio tiếng Việt qua Llama API bằng `@Async` và NVIDIA client. |
+| **Module CSV Guest Import** | [`com.ticketbox.vip`](api/src/main/java/com/ticketbox/vip) | [`VipGuestImportService.java`](api/src/main/java/com/ticketbox/vip/service/VipGuestImportService.java) - Tiến trình watcher đọc file CSV nhãn hàng tải lên, chuẩn hóa số điện thoại, lọc trùng lặp và ghi DB. |
+| **Module Transactional Outbox** | [`com.ticketbox.notification`](api/src/main/java/com/ticketbox/notification) | Worker quét bảng `notification_outbox` gửi email xác nhận mua vé phi đồng bộ qua SMTP. Xử lý retry khi gửi mail lỗi. |
+| **Cơ sở dữ liệu & Di cư** | [`api/src/main/resources/db/migration/`](api/src/main/resources/db/migration) | Các file SQL di cư của Flyway (`V1` đến `V24`), định nghĩa cấu trúc bảng bền vững cho PostgreSQL. |
+
+---
+
 ### Sơ đồ Use Cases (Use Case Diagram)
 
 Dưới đây là sơ đồ mô tả các tác nhân (Actors) chính và các chức năng nghiệp vụ (Use Cases) tương ứng trong hệ thống TicketBox:
