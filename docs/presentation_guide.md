@@ -71,7 +71,156 @@ graph TB
     Mobile -.->|Xác thực chữ ký số offline| Mobile
 ```
 
+### Sơ đồ Use Cases (Use Case Diagram)
+
+Dưới đây là sơ đồ mô tả các tác nhân (Actors) chính và các chức năng nghiệp vụ (Use Cases) tương ứng trong hệ thống TicketBox:
+
+```mermaid
+graph LR
+    classDef actor fill:#f3f4f6,stroke:#374151,stroke-width:2px,color:#111827;
+    classDef uc fill:#fff,stroke:#4b5563,stroke-width:1.5px,color:#1f2937;
+
+    %% Actors
+    Audience["Khán giả (Audience)"]:::actor
+    Organizer["Ban tổ chức (Organizer)"]:::actor
+    Checker["Nhân sự soát vé (Checker)"]:::actor
+
+    %% Use Cases for Audience
+    subgraph UC_Audience ["Phân hệ Khán giả"]
+        UC1(["Xem Concert & Sơ đồ ghế"]):::uc
+        UC2(["Xếp hàng chờ (Waiting Room)"]):::uc
+        UC3(["Thanh toán & Đặt vé"]):::uc
+        UC4(["Nhận E-Ticket QR"]):::uc
+    end
+
+    %% Use Cases for Organizer
+    subgraph UC_Organizer ["Phân hệ Ban tổ chức"]
+        UC5(["Quản lý Concert (CRUD)"]):::uc
+        UC6(["Cấu hình Vé & Giới hạn per-user"]):::uc
+        UC7(["Upload PDF → Sinh AI Artist Bio"]):::uc
+        UC8(["Import CSV Khách VIP"]):::uc
+        UC9(["Giám sát doanh thu & Xử lý trùng lặp"]):::uc
+    end
+
+    %% Use Cases for Checker
+    subgraph UC_Checker ["Phân hệ Soát vé"]
+        UC10(["Đồng bộ Assignments ca trực"]):::uc
+        UC11(["Quét QR Soát vé (Online/Offline)"]):::uc
+        UC12(["Kiểm tra & Check-in khách VIP"]):::uc
+    end
+
+    %% Associations
+    Audience --> UC1
+    Audience --> UC2
+    Audience --> UC3
+    Audience --> UC4
+
+    Organizer --> UC5
+    Organizer --> UC6
+    Organizer --> UC7
+    Organizer --> UC8
+    Organizer --> UC9
+
+    Checker --> UC10
+    Checker --> UC11
+    Checker --> UC12
+```
+
+### Sơ đồ Lớp (Class Diagram)
+
+Dưới đây là sơ đồ mô tả các lớp thực thể dữ liệu chính (Core Domain Entities) và mối quan hệ giữa chúng trong hệ sinh thái TicketBox:
+
+```mermaid
+classDiagram
+    class User {
+        +UUID id
+        +String email
+        +String role
+        +String passwordHash
+        +int authVersion
+        +String status
+    }
+    class Concert {
+        +UUID id
+        +String name
+        +String description
+        +String venue
+        +OffsetDateTime eventDate
+        +String status
+        +String eventCode
+        +String artistBio
+        +String artistBioDraft
+        +String bioStatus
+        +String seatMapSvg
+    }
+    class TicketType {
+        +UUID id
+        +UUID concertId
+        +String name
+        +String zone
+        +Long price
+        +int totalQuantity
+        +int remainingQuantity
+        +OffsetDateTime saleOpensAt
+        +int perUserLimit
+    }
+    class Order {
+        +UUID id
+        +UUID userId
+        +String status
+        +Long totalPrice
+        +String idempotencyKey
+        +OffsetDateTime expiresAt
+        +OffsetDateTime createdAt
+    }
+    class OrderItem {
+        +UUID id
+        +UUID orderId
+        +UUID ticketTypeId
+        +int quantity
+        +Long price
+    }
+    class Ticket {
+        +UUID id
+        +UUID orderId
+        +UUID ticketTypeId
+        +String ticketCode
+        +String secureToken
+        +String status
+    }
+    class CheckIn {
+        +UUID id
+        +UUID ticketId
+        +UUID checkerId
+        +String deviceId
+        +String gateId
+        +String laneId
+        +OffsetDateTime checkedAt
+        +boolean isOffline
+        +String syncStatus
+    }
+    class VipGuest {
+        +UUID id
+        +UUID concertId
+        +String guestName
+        +String phoneHash
+        +String seatZone
+        +boolean entered
+        +OffsetDateTime enteredAt
+    }
+
+    User "1" --> "*" Order : places
+    Concert "1" *-- "*" TicketType : contains
+    Concert "1" --> "*" VipGuest : invites
+    TicketType "1" --> "*" Ticket : instantiates
+    Order "1" *-- "*" OrderItem : contains
+    Order "1" --> "*" Ticket : issues
+    TicketType "1" --> "*" OrderItem : references
+    Ticket "1" -- "0..1" CheckIn : verified_by
+```
+
 ---
+
 
 
 ## 1. Các Kiểu Kiến Trúc Phần Mềm (Software Architecture Styles)
