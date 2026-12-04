@@ -33,7 +33,7 @@ Xây dựng nền tảng TicketBox số hóa toàn bộ vòng đời bán vé, v
 
 **Thuộc phạm vi:**
 - Web app khán giả (React/Next.js), admin dashboard, mobile app soát vé (React Native), backend API (Java 25 / Spring Boot 4), PostgreSQL + Redis, chạy bằng Docker Compose.
-- Toàn bộ tính năng nghiệp vụ: xem/mua vé, thanh toán VNPAY/MoMo (sandbox), thông báo email + in-app, quản trị RBAC, soát vé offline, AI artist bio (NVIDIA API / Google Gemini), nhập CSV khách mời VIP.
+- Toàn bộ tính năng nghiệp vụ: xem/mua vé, thanh toán VNPAY/MoMo (sandbox), thông báo email + in-app, quản trị RBAC, soát vé offline, AI artist bio (Google Gemini free tier), nhập CSV khách mời VIP.
 - Toàn bộ cơ chế bảo vệ: FIFO waiting queue, Token Bucket rate limiting, Circuit Breaker, Idempotency Key (durable), cache-aside Redis.
 - Seed data 4 concert mẫu đầy đủ loại vé, giá, sơ đồ chỗ ngồi.
 

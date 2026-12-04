@@ -14,7 +14,7 @@ Lý do chọn thay vì microservices: đạt được lợi ích phân tách dom
 | :--- | :--- | :--- |
 | Web App (khán giả + admin) | React / Next.js | HTTPS → Nginx → REST `/api/**` |
 | Checker Mobile App | React Native + SQLite | REST khi online; ghi SQLite local-first, batch sync khi có mạng |
-| Backend API | Java 25 / Spring Boot 4 | JDBC/JPA → PostgreSQL; Lettuce → Redis; HTTPS → VNPAY/MoMo/NVIDIA; SMTP |
+| Backend API | Java 25 / Spring Boot 4 | JDBC/JPA → PostgreSQL; Lettuce → Redis; HTTPS → VNPAY/MoMo/Gemini; SMTP |
 | PostgreSQL 16 | Nguồn chân lý bền vững | Mọi dữ liệu nghiệp vụ + guard bền (idempotency, outbox) |
 | Redis 7 | Tầng tốc độ | Cache-aside, rate limit, waiting queue, idempotency fast-path, Pub/Sub |
 
@@ -56,7 +56,7 @@ graph TB
     CHK(["Nhân sự soát vé"]) -->|"Soát vé QR tại cổng"| TB
     TB -->|"Khởi tạo & xác minh thanh toán"| VNPAY["VNPAY"]
     TB -->|"Khởi tạo & xác minh thanh toán"| MOMO["MoMo"]
-    TB -->|"Sinh bio nghệ sĩ từ PDF"| GEMINI["NVIDIA API / Gemini API"]
+    TB -->|"Sinh bio nghệ sĩ từ PDF"| GEMINI["Google Gemini API"]
     TB -->|"Gửi email + e-ticket"| SMTP["SMTP Provider"]
     SPONSOR["Brand Sponsor"] -.->|"CSV khách mời VIP (hàng đêm, một chiều)"| TB
 ```
@@ -75,7 +75,7 @@ graph TB
     API["Backend API<br/>Java 25 / Spring Boot 4<br/>auth, ticket, payment, checkin,<br/>notification, AI bio, CSV import"]
     PG[("PostgreSQL 16<br/>concerts, orders, tickets, users,<br/>check-ins, VIP guests, idempotency, outbox")]
     RD[("Redis 7<br/>cache, token buckets, waiting queue,<br/>idempotency fast-path, pub/sub")]
-    EXT["VNPAY · MoMo · NVIDIA/Gemini · SMTP<br/>(external)"]
+    EXT["VNPAY · MoMo · Gemini · SMTP<br/>(external)"]
     WEB -->|HTTPS| NGINX --> API
     APP -->|"REST / batch sync"| NGINX
     API -->|JDBC/JPA| PG
@@ -85,7 +85,7 @@ graph TB
 
 ## 3. High-Level Architecture
 
-Nguồn: [`diagrams/high-level.drawio`](diagrams/high-level.drawio) — thể hiện luồng dữ liệu giữa các module backend, ba điểm tích hợp (payment gateway, NVIDIA/Gemini API, CSV nhãn hàng) và luồng soát vé offline. Điểm đáng chú ý:
+Nguồn: [`diagrams/high-level.drawio`](diagrams/high-level.drawio) — thể hiện luồng dữ liệu giữa các module backend, ba điểm tích hợp (payment gateway, Gemini API, CSV nhãn hàng) và luồng soát vé offline. Điểm đáng chú ý:
 
 - **Đường mua vé** đi qua chuỗi bảo vệ: Waiting Queue (admit N/giây) → Token Bucket → atomic conditional UPDATE trên inventory → Payment Module (Circuit Breaker + Idempotency).
 - **Soát vé offline** là local-first và gate-scoped: app tải assignment cổng/khu khi online, chỉ nhận vé đúng concert/zone của cổng đó, mọi scan hợp lệ ghi SQLite trước; sync queue đẩy lại backend khi có mạng.
@@ -365,4 +365,4 @@ Cache-aside (lazy load khi miss, ghi lại với TTL) thay vì write-through vì
 
 16 ADR đầy đủ trong [`../../openspec/changes/ticketbox-platform/design.md`](../../openspec/changes/ticketbox-platform/design.md):
 
-D1 Modular Monolith · D2 PostgreSQL + Redis · D3 Atomic conditional decrement + reservation lifecycle · D4 Per-user limit hai lớp · D5 Token Bucket · D6 Circuit Breaker + Idempotency · D7 JWT + RBAC · D8 QR ký bất đối xứng (EdDSA ưu tiên / RS256 chấp nhận được) · D9 Offline check-in gate-scoped + SQLite local-first · D10 Cache-aside · D11 AI bio (NVIDIA/Gemini + review gate) · D12 CSV import idempotent + reconciliation · D13 Notification Strategy Pattern · D14 Redis Pub/Sub best-effort + transactional outbox · D15 Java 25 / Spring Boot 4 / Gradle · D16 Virtual Waiting Queue
+D1 Modular Monolith · D2 PostgreSQL + Redis · D3 Atomic conditional decrement + reservation lifecycle · D4 Per-user limit hai lớp · D5 Token Bucket · D6 Circuit Breaker + Idempotency · D7 JWT + RBAC · D8 QR ký bất đối xứng (EdDSA ưu tiên / RS256 chấp nhận được) · D9 Offline check-in gate-scoped + SQLite local-first · D10 Cache-aside · D11 AI bio (Gemini + review gate) · D12 CSV import idempotent + reconciliation · D13 Notification Strategy Pattern · D14 Redis Pub/Sub best-effort + transactional outbox · D15 Java 25 / Spring Boot 4 / Gradle · D16 Virtual Waiting Queue
