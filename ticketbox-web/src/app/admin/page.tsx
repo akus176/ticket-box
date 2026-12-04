@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, Fragment, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AdminOrder,
@@ -24,7 +24,6 @@ import {
   toTicketTypeRequest,
   uploadArtistPdf,
   VipImportSummary,
-  triggerVipImport,
   uploadVipCsv,
   VipGuestResponse,
   getVipGuests,
@@ -38,6 +37,7 @@ import {
   updateCheckerStatus
 } from "../../lib/admin-api";
 import { ui } from "../../components/ui";
+import { CornerDecoration } from "../../components/bauhaus";
 
 const EMPTY_CONCERT: ConcertForm = {
   name: "",
@@ -120,6 +120,7 @@ export default function AdminDashboardPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [vipSummaries, setVipSummaries] = useState<VipImportSummary[]>([]);
   const [importing, setImporting] = useState(false);
@@ -129,7 +130,12 @@ export default function AdminDashboardPage() {
   const [vipImportError, setVipImportError] = useState("");
   const [vipDirectoryMessage, setVipDirectoryMessage] = useState("");
   const [vipDirectoryError, setVipDirectoryError] = useState("");
+  const [vipDirectoryLoading, setVipDirectoryLoading] = useState(false);
+  const [pendingVipFile, setPendingVipFile] = useState<File | null>(null);
+  const [deletingVipId, setDeletingVipId] = useState("");
   const [dragActive, setDragActive] = useState(false);
+  const workspaceRequestRef = useRef(0);
+  const selectedIdRef = useRef("");
 
 
   useEffect(() => {
@@ -155,7 +161,9 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     if (!selectedId) {
+      workspaceRequestRef.current += 1;
       return;
     }
     void loadWorkspace(selectedId);
@@ -181,6 +189,9 @@ export default function AdminDashboardPage() {
   const bioFailed = bio?.bioStatus === "FAILED";
   const bioStatusLabel = bioGenerating ? "PROCESSING" : bioStatus;
   const activeSectionMeta = ADMIN_SECTIONS.find((section) => section.id === activeSection) || ADMIN_SECTIONS[0];
+  const vipImportNeedsAttention = vipSummaries.some(
+    (summary) => summary.skipped > 0 || summary.errored > 0 || summary.archive === "error"
+  );
 
   const filteredCheckers = useMemo(() => {
     const query = checkerSearch.trim().toLowerCase();
@@ -335,7 +346,9 @@ export default function AdminDashboardPage() {
     try {
       const owned = await adminGet<ConcertSummary[]>("/api/admin/concerts");
       setConcerts(owned);
-      setSelectedId((current) => current || owned[0]?.id || "");
+      setSelectedId((current) => owned.some((concert) => concert.id === current)
+        ? current
+        : owned[0]?.id || "");
       if (owned.length === 0) {
         setDetail(null);
         setForm(EMPTY_CONCERT);
@@ -348,6 +361,13 @@ export default function AdminDashboardPage() {
   }
 
   async function loadWorkspace(concertId: string) {
+    const requestId = ++workspaceRequestRef.current;
+    setWorkspaceLoading(true);
+    setVipDirectoryLoading(true);
+    setVipGuests([]);
+    setVipSummaries([]);
+    setPendingVipFile(null);
+    setVipSearchQuery("");
     setError("");
     try {
       const [nextDetail, nextStats, nextBio, nextConflicts, nextRefunds, nextVips] = await Promise.all([
@@ -358,6 +378,9 @@ export default function AdminDashboardPage() {
         adminGet<AdminOrder[]>(`/api/admin/orders?concertId=${concertId}&status=REFUND_REQUIRED`),
         getVipGuests(concertId)
       ]);
+      if (requestId !== workspaceRequestRef.current) {
+        return;
+      }
       setDetail(nextDetail);
       setForm(fromDetail(nextDetail));
       setStats(nextStats);
@@ -371,19 +394,31 @@ export default function AdminDashboardPage() {
       setVipImportError("");
       setVipDirectoryMessage("");
       setVipDirectoryError("");
+      setPendingVipFile(null);
       setTicketForm(EMPTY_TICKET);
     } catch (caught) {
-      handleError(caught);
+      if (requestId === workspaceRequestRef.current) {
+        handleError(caught);
+      }
+    } finally {
+      if (requestId === workspaceRequestRef.current) {
+        setWorkspaceLoading(false);
+        setVipDirectoryLoading(false);
+      }
     }
   }
 
   async function loadBio(concertId: string) {
     try {
       const nextBio = await adminGet<ArtistBio>(`/api/admin/concerts/${concertId}/artist-bio`);
-      setBio(nextBio);
-      setBioDraft(nextBio.artistBioDraft || "");
+      if (selectedIdRef.current === concertId) {
+        setBio(nextBio);
+        setBioDraft(nextBio.artistBioDraft || "");
+      }
     } catch (caught) {
-      handleError(caught);
+      if (selectedIdRef.current === concertId) {
+        handleError(caught);
+      }
     }
   }
 
@@ -560,63 +595,44 @@ export default function AdminDashboardPage() {
     });
   }
 
-  async function handleVipImport() {
-    setImporting(true);
-    setVipImportMessage("");
-    setVipImportError("");
-    try {
-      const summaries = await triggerVipImport();
-      setVipSummaries(summaries);
-      if (summaries.length === 0) {
-        setVipImportMessage("No new files found to process.");
-      } else {
-        setVipImportMessage(`Successfully processed ${summaries.length} import file(s).`);
-      }
-      setTimeout(() => {
-        setVipImportMessage("");
-      }, 5000);
-      if (detail?.id) {
-        const nextVips = await getVipGuests(detail.id);
-        setVipGuests(nextVips);
-      }
-    } catch (caught) {
-      setVipImportError(caught instanceof Error ? caught.message : String(caught));
-      setTimeout(() => {
-        setVipImportError("");
-      }, 5000);
-    } finally {
-      setImporting(false);
-    }
-  }
-
   async function processVipFile(file: File) {
+    if (!detail) {
+      setVipImportError("Select a concert before importing a VIP guest list.");
+      return;
+    }
+    const concertId = detail.id;
     setImporting(true);
     setVipImportMessage("");
     setVipImportError("");
     try {
-      const summaries = await uploadVipCsv(file);
+      const summaries = await uploadVipCsv(file, concertId);
+      if (selectedIdRef.current !== concertId) {
+        return;
+      }
       setVipSummaries(summaries);
       if (summaries.length === 0) {
         setVipImportMessage("No summaries returned from CSV upload.");
       } else {
         const totalRows = summaries.reduce((acc, s) => acc + s.totalRows, 0);
         const inserted = summaries.reduce((acc, s) => acc + s.inserted, 0);
+        const updated = summaries.reduce((acc, s) => acc + s.updated, 0);
+        const deactivated = summaries.reduce((acc, s) => acc + s.deactivated, 0);
         const skipped = summaries.reduce((acc, s) => acc + s.skipped, 0);
         const errored = summaries.reduce((acc, s) => acc + s.errored, 0);
-        setVipImportMessage(`Successfully uploaded and processed CSV. Total rows: ${totalRows}, Inserted: ${inserted}, Skipped: ${skipped}, Errored: ${errored}.`);
+        const failed = summaries.some((summary) => summary.archive === "error");
+        const result = `Rows ${totalRows}: ${inserted} inserted, ${updated} updated, ${deactivated} deactivated, ${skipped} skipped, ${errored} errors.`;
+        if (failed) {
+          setVipImportError(`${result} Review the import summary below.`);
+        } else {
+          setVipImportMessage(result);
+        }
       }
-      setTimeout(() => {
-        setVipImportMessage("");
-      }, 7000);
-      if (detail?.id) {
-        const nextVips = await getVipGuests(detail.id);
-        setVipGuests(nextVips);
-      }
+      setPendingVipFile(null);
+      await refreshVipDirectory(concertId);
     } catch (caught) {
-      setVipImportError(caught instanceof Error ? caught.message : String(caught));
-      setTimeout(() => {
-        setVipImportError("");
-      }, 7000);
+      if (selectedIdRef.current === concertId) {
+        setVipImportError(caught instanceof Error ? caught.message : String(caught));
+      }
     } finally {
       setImporting(false);
     }
@@ -624,8 +640,28 @@ export default function AdminDashboardPage() {
 
   async function handleVipCsvUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
-    void processVipFile(file);
+    event.target.value = "";
+    if (file) {
+      reviewVipFile(file);
+    }
+  }
+
+  function reviewVipFile(file: File) {
+    setVipImportMessage("");
+    setVipImportError("");
+    if (!detail) {
+      setVipImportError("Select a concert before choosing a VIP CSV.");
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      setVipImportError("Only CSV files are supported.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setVipImportError("VIP CSV files must be 5MB or smaller.");
+      return;
+    }
+    setPendingVipFile(file);
   }
 
   const handleDrag = (e: React.DragEvent) => {
@@ -645,12 +681,7 @@ export default function AdminDashboardPage() {
 
     const file = e.dataTransfer?.files?.[0];
     if (file) {
-      if (!file.name.toLowerCase().endsWith(".csv")) {
-        setVipImportError("Only CSV files are supported.");
-        setTimeout(() => setVipImportError(""), 5000);
-        return;
-      }
-      void processVipFile(file);
+      reviewVipFile(file);
     }
   };
 
@@ -659,21 +690,41 @@ export default function AdminDashboardPage() {
     if (!window.confirm(`Are you sure you want to remove VIP guest "${vipName}"?`)) {
       return;
     }
+    const concertId = detail.id;
     setVipDirectoryMessage("");
     setVipDirectoryError("");
+    setDeletingVipId(vipId);
     try {
-      await deleteVipGuest(detail.id, vipId);
-      const nextVips = await getVipGuests(detail.id);
-      setVipGuests(nextVips);
-      setVipDirectoryMessage(`Successfully removed VIP guest "${vipName}".`);
-      setTimeout(() => {
-        setVipDirectoryMessage("");
-      }, 5000);
+      await deleteVipGuest(concertId, vipId);
+      await refreshVipDirectory(concertId);
+      if (selectedIdRef.current === concertId) {
+        setVipDirectoryMessage(`Successfully removed VIP guest "${vipName}".`);
+      }
     } catch (caught) {
-      setVipDirectoryError(caught instanceof Error ? caught.message : String(caught));
-      setTimeout(() => {
-        setVipDirectoryError("");
-      }, 5000);
+      if (selectedIdRef.current === concertId) {
+        setVipDirectoryError(caught instanceof Error ? caught.message : String(caught));
+      }
+    } finally {
+      setDeletingVipId("");
+    }
+  }
+
+  async function refreshVipDirectory(concertId: string) {
+    setVipDirectoryLoading(true);
+    setVipDirectoryError("");
+    try {
+      const nextVips = await getVipGuests(concertId);
+      if (selectedIdRef.current === concertId) {
+        setVipGuests(nextVips);
+      }
+    } catch (caught) {
+      if (selectedIdRef.current === concertId) {
+        setVipDirectoryError(caught instanceof Error ? caught.message : "Could not load VIP guests");
+      }
+    } finally {
+      if (selectedIdRef.current === concertId) {
+        setVipDirectoryLoading(false);
+      }
     }
   }
 
@@ -720,14 +771,14 @@ export default function AdminDashboardPage() {
 
   return (
     <main className={ui.adminPage}>
-      <header className="flex flex-wrap items-end justify-between gap-6 border-y border-neutral-950 py-5">
+      <header className="flex flex-wrap items-end justify-between gap-6 border-y-4 border-ink py-5">
         <div>
           <p className={ui.eyebrow}>TicketBox Admin</p>
-          <h1 className="mt-2 text-3xl font-black sm:text-4xl">Organizer workspace</h1>
+          <h1 className="mt-2 text-3xl font-black uppercase tracking-tighter sm:text-4xl">Organizer workspace</h1>
           <p className={`${ui.muted} mt-3`}>Manage event setup, inventory, check-in exceptions, and refund queues.</p>
         </div>
         <div className={ui.navActions}>
-          <span className="hidden max-w-56 truncate text-sm text-neutral-600 sm:inline">{sessionEmail}</span>
+          <span className="hidden max-w-56 truncate text-sm font-medium text-ink/70 sm:inline">{sessionEmail}</span>
           <button className={ui.ghostButton} type="button" onClick={signOut}>
             Sign out
           </button>
@@ -736,16 +787,16 @@ export default function AdminDashboardPage() {
 
       <nav
         aria-label="Admin sections"
-        className="sticky top-0 z-20 -mx-4 overflow-x-auto border-b border-neutral-950 bg-white px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        className="sticky top-0 z-20 -mx-4 overflow-x-auto border-b-4 border-ink bg-canvas px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
       >
         <div className="flex min-w-max items-stretch gap-1 py-2">
           {ADMIN_SECTIONS.map((section) => (
             <a
               aria-current={activeSection === section.id ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center border px-4 py-2 text-sm font-semibold no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 ${
+              className={`inline-flex min-h-11 items-center border-2 px-4 py-2 text-sm font-bold uppercase tracking-wider no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                 activeSection === section.id
-                  ? "border-neutral-950 bg-neutral-950 text-white"
-                  : "border-transparent text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-950"
+                  ? "border-ink bg-bauhaus-blue text-white shadow-[3px_3px_0px_0px_#121212]"
+                  : "border-transparent text-ink/70 hover:border-ink hover:bg-white hover:text-ink"
               }`}
               href={`#${section.id}`}
               key={section.id}
@@ -762,18 +813,19 @@ export default function AdminDashboardPage() {
 
       {activeSection === "dashboard" ? (
         <section className={`${ui.panel} mt-6`} aria-labelledby="admin-workspaces-title">
-            <h2 className="text-xl font-bold" id="admin-workspaces-title">Workspaces</h2>
+            <h2 className="text-xl font-black uppercase tracking-tight" id="admin-workspaces-title">Workspaces</h2>
             <p className={`${ui.muted} mt-2`}>Each workspace shows only the tools needed for that task.</p>
             <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {ADMIN_SECTIONS.filter((section) => section.id !== "dashboard").map((section) => (
+              {ADMIN_SECTIONS.filter((section) => section.id !== "dashboard").map((section, index) => (
                 <a
-                  className="group min-h-24 border border-neutral-300 p-4 text-neutral-950 no-underline transition-colors hover:border-neutral-950 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950"
+                  className="group relative min-h-24 border-2 border-ink bg-white p-4 text-ink no-underline shadow-[4px_4px_0px_0px_#121212] transition-transform duration-200 ease-out hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink motion-reduce:transform-none"
                   href={`#${section.id}`}
                   key={section.id}
                   onClick={() => setActiveSection(section.id)}
                 >
-                  <strong className="block text-base">{section.label}</strong>
-                  <span className="mt-2 block text-sm leading-6 text-neutral-600">{section.description}</span>
+                  <CornerDecoration index={index} />
+                  <strong className="block text-base font-black uppercase tracking-tight">{section.label}</strong>
+                  <span className="mt-2 block text-sm leading-6 text-ink/70">{section.description}</span>
                 </a>
               ))}
             </div>
@@ -824,10 +876,10 @@ export default function AdminDashboardPage() {
           </form>
 
           <div>
-            <label className="grid gap-2 text-sm font-medium text-neutral-950">
+            <label className="grid gap-2 text-sm font-medium text-ink">
               Search checker accounts
               <input
-                className="min-h-11 w-full border border-neutral-500 bg-white px-3 py-2 text-base font-normal outline-none focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950"
+                className="min-h-11 w-full border border-ink bg-white px-3 py-2 text-base font-normal outline-none focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 placeholder="checker@ticketbox.vn"
                 type="search"
                 value={checkerSearch}
@@ -897,7 +949,7 @@ export default function AdminDashboardPage() {
                                   <label>
                                     Concert
                                     <select
-                                      className="mt-2 min-h-11 w-full border border-neutral-500 bg-white px-3 py-2 text-base font-normal outline-none focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950"
+                                      className="mt-2 min-h-11 w-full border border-ink bg-white px-3 py-2 text-base font-normal outline-none focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                                       required
                                       value={assignmentForm.concertId}
                                       onChange={(event) => setAssignmentForm((current) => ({ ...current, concertId: event.target.value }))}
@@ -917,7 +969,7 @@ export default function AdminDashboardPage() {
                                     />
                                   </label>
                                   <label>
-                                    Lane <span className="font-normal text-neutral-600">(optional)</span>
+                                    Lane <span className="font-normal text-ink/70">(optional)</span>
                                     <input
                                       maxLength={255}
                                       placeholder="LANE-1"
@@ -933,10 +985,10 @@ export default function AdminDashboardPage() {
                                       value={assignmentForm.allowedZones}
                                       onChange={(event) => setAssignmentForm((current) => ({ ...current, allowedZones: event.target.value }))}
                                     />
-                                    <span className="mt-1 block text-xs font-normal text-neutral-600">Separate multiple zones with commas.</span>
+                                    <span className="mt-1 block text-xs font-normal text-ink/70">Separate multiple zones with commas.</span>
                                   </label>
                                   <label>
-                                    Device <span className="font-normal text-neutral-600">(optional)</span>
+                                    Device <span className="font-normal text-ink/70">(optional)</span>
                                     <input
                                       maxLength={255}
                                       placeholder="device-1"
@@ -947,7 +999,7 @@ export default function AdminDashboardPage() {
                                   <label>
                                     Initial state
                                     <select
-                                      className="mt-2 min-h-11 w-full border border-neutral-500 bg-white px-3 py-2 text-base font-normal outline-none focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950"
+                                      className="mt-2 min-h-11 w-full border border-ink bg-white px-3 py-2 text-base font-normal outline-none focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                                       value={assignmentForm.state}
                                       onChange={(event) => setAssignmentForm((current) => ({
                                         ...current,
@@ -994,7 +1046,7 @@ export default function AdminDashboardPage() {
                                           <td>
                                             <select
                                               aria-label={`State for ${assignment.gateId}`}
-                                              className="min-h-10 border border-neutral-500 bg-white px-2 py-1 text-sm outline-none focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 disabled:opacity-50"
+                                              className="min-h-10 border border-ink bg-white px-2 py-1 text-sm outline-none focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
                                               disabled={assignmentSaving}
                                               value={assignment.state}
                                               onChange={(event) => void changeAssignmentState(
@@ -1029,7 +1081,7 @@ export default function AdminDashboardPage() {
                                 New password for {checker.email}
                                 <input
                                   autoComplete="new-password"
-                                  className="min-h-11 border border-neutral-500 bg-white px-3 py-2 text-base font-normal outline-none focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950"
+                                  className="min-h-11 border border-ink bg-white px-3 py-2 text-base font-normal outline-none focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                                   minLength={8}
                                   required
                                   type="password"
@@ -1073,11 +1125,11 @@ export default function AdminDashboardPage() {
               <p className={ui.eyebrow}>Event context</p>
               <h2 className="mt-2 text-2xl font-bold" id="event-context-title">Choose concert</h2>
             </div>
-            <label className="grid gap-2 text-sm font-semibold text-neutral-950">
+            <label className="grid gap-2 text-sm font-semibold text-ink">
               Current concert
               <select
-                className="min-h-11 w-full border border-neutral-500 bg-white px-3 py-2 text-base font-normal text-neutral-950 outline-none transition-colors focus:border-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={loading || concerts.length === 0}
+                className="min-h-11 w-full border border-ink bg-white px-3 py-2 text-base font-normal text-ink outline-none transition-colors focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={loading || workspaceLoading || importing || saving || Boolean(deletingVipId) || concerts.length === 0}
                 value={selectedId}
                 onChange={(event) => setSelectedId(event.target.value)}
               >
@@ -1086,7 +1138,7 @@ export default function AdminDashboardPage() {
                 </option>
                 {concerts.map((concert) => (
                   <option key={concert.id} value={concert.id}>
-                    {concert.name} — {concert.eventCode}
+                    {concert.name} - {concert.eventCode}
                   </option>
                 ))}
               </select>
@@ -1094,6 +1146,7 @@ export default function AdminDashboardPage() {
             {activeSection === "concerts" ? (
               <button
                 className={ui.secondaryButton}
+                disabled={workspaceLoading || importing || saving || Boolean(deletingVipId)}
                 type="button"
                 onClick={() => {
                   setDetail(null);
@@ -1110,22 +1163,25 @@ export default function AdminDashboardPage() {
             ) : null}
           </div>
           {loading ? <p className={`${ui.muted} mt-4`}>Loading concerts...</p> : null}
+          {workspaceLoading ? <p className={`${ui.muted} mt-4`} role="status">Loading event workspace...</p> : null}
           {!loading && concerts.length === 0 ? <p className={`${ui.muted} mt-4`}>No concerts yet.</p> : null}
           {selectedConcert ? (
-            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-neutral-300 pt-4 text-sm text-neutral-700">
+            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-ink/30 pt-4 text-sm text-ink/80">
               <StatusBadge status={selectedConcert.status} />
-              <span><strong className="text-neutral-950">Code:</strong> {selectedConcert.eventCode}</span>
-              <span><strong className="text-neutral-950">Venue:</strong> {selectedConcert.venue}</span>
-              <span><strong className="text-neutral-950">Date:</strong> {formatDate(selectedConcert.eventDate)}</span>
+              <span><strong className="text-ink">Code:</strong> {selectedConcert.eventCode}</span>
+              <span><strong className="text-ink">Venue:</strong> {selectedConcert.venue}</span>
+              <span><strong className="text-ink">Date:</strong> {formatDate(selectedConcert.eventDate)}</span>
             </div>
           ) : null}
         </section>
 
         <section className="mt-6" aria-live="polite">
-          <div className="flex flex-wrap items-end justify-between gap-5 border-b border-neutral-950 pb-5">
+          <div className="flex flex-wrap items-end justify-between gap-5 border-b border-ink pb-5">
             <div>
               <p className={ui.eyebrow}>{activeSectionMeta.label}</p>
-              <h2 className="mt-2 text-3xl font-black">{detail?.name || (activeSection === "concerts" ? "New concert" : "Choose a concert")}</h2>
+              <h2 className="mt-2 text-3xl font-black">
+                {workspaceLoading ? "Loading concert" : detail?.name || (activeSection === "concerts" ? "New concert" : "Choose a concert")}
+              </h2>
               {selectedConcert ? <p className={`${ui.muted} mt-2`}>{selectedConcert.venue}</p> : null}
             </div>
             {detail && activeSection === "concerts" ? (
@@ -1238,9 +1294,9 @@ export default function AdminDashboardPage() {
                   ) : null}
                 </div>
               </form>
-              <div className="mt-5 grid border-t border-neutral-300">
+              <div className="mt-5 grid border-t border-ink/30">
                 {detail?.ticketTypes.map((ticket) => (
-                  <button className="flex min-h-12 items-center justify-between gap-4 border-b border-neutral-300 py-3 text-left text-sm transition-colors hover:text-neutral-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950" key={ticket.id} type="button" onClick={() => setTicketForm(fromTicket(ticket))}>
+                  <button className="flex min-h-12 items-center justify-between gap-4 border-b border-ink/30 py-3 text-left text-sm transition-colors hover:text-ink/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink" key={ticket.id} type="button" onClick={() => setTicketForm(fromTicket(ticket))}>
                     <span>{ticket.name} / {ticket.zone}</span>
                     <strong>{ticket.remainingQuantity}/{ticket.totalQuantity}</strong>
                   </button>
@@ -1250,7 +1306,7 @@ export default function AdminDashboardPage() {
 
             {activeSection === "concerts" ? <section className={ui.panel} aria-labelledby="bio-title">
               <h3 className="text-xl font-bold" id="bio-title">AI artist bio</h3>
-              <div className="mt-5 grid gap-3 border-y border-neutral-300 py-3 text-sm">
+              <div className="mt-5 grid gap-3 border-y border-ink/30 py-3 text-sm">
                 <div className="flex items-center justify-between gap-4">
                   <span>Status</span>
                   <span className={`${ui.statusBadge} min-w-[7.75rem] items-center justify-center`}>
@@ -1268,12 +1324,12 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
               {bioGenerating ? (
-                <div className="mt-4 border border-neutral-950 bg-neutral-50 px-4 py-3 text-sm text-neutral-900" role="status" aria-live="polite">
+                <div className="mt-4 border border-ink bg-canvas px-4 py-3 text-sm text-ink" role="status" aria-live="polite">
                   <p className="font-semibold">
                     Generating draft
                     <AnimatedEllipsis />
                   </p>
-                  <p className="mt-1 text-neutral-600">
+                  <p className="mt-1 text-ink/70">
                     {hasPublicBio ? "A public bio is already live while the new draft is processing." : "No public bio is live yet while the first draft is processing."}
                   </p>
                 </div>
@@ -1284,9 +1340,9 @@ export default function AdminDashboardPage() {
                   {bioFailed ? <p className="mt-2 font-normal">Retry with a text-based PDF press kit, or try again when the AI service is available.</p> : null}
                 </div>
               ) : null}
-              <label className="mt-4 grid gap-2 border border-dashed border-neutral-500 p-4 text-sm font-medium text-neutral-950">
+              <label className="mt-4 grid gap-2 border border-dashed border-ink/50 p-4 text-sm font-medium text-ink">
                 Press kit PDF
-                <span className="font-normal text-neutral-600">Upload a PDF press kit with selectable text. Image-only scans may fail. Maximum size: 20MB.</span>
+                <span className="font-normal text-ink/70">Upload a PDF press kit with selectable text. Image-only scans may fail. Maximum size: 20MB.</span>
                 <input accept="application/pdf,.pdf" disabled={!detail || saving} type="file" onChange={handlePdfUpload} />
               </label>
               <label className={`${ui.form} mt-4`}>
@@ -1316,9 +1372,9 @@ export default function AdminDashboardPage() {
                 {stats?.ticketsSoldPerType.map((item) => (
                   <div className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-3 text-sm" key={item.ticketTypeId}>
                     <div>
-                      <span className="block text-neutral-700">{item.name}</span>
-                      <div className="mt-2 h-2 bg-neutral-200">
-                        <div className="h-full bg-neutral-950" style={{ width: `${Math.min(100, item.soldQuantity * 8)}%` }} />
+                      <span className="block text-ink/80">{item.name}</span>
+                      <div className="mt-2 h-2 bg-ink/15">
+                        <div className="h-full bg-ink" style={{ width: `${Math.min(100, item.soldQuantity * 8)}%` }} />
                       </div>
                     </div>
                     <strong className="text-right">{item.soldQuantity}</strong>
@@ -1328,51 +1384,90 @@ export default function AdminDashboardPage() {
             </section> : null}
 
             {activeSection === "vip" ? <section className={ui.panel} aria-labelledby="vip-import-title">
-              <h3 className="text-xl font-bold" id="vip-import-title">VIP Guest Import</h3>
-              <p className={`${ui.muted} mt-2`}>
-                Upload and process VIP guest list CSV files directly in your workspace.
-              </p>
-              
+              <div className={ui.sectionHeading}>
+                <div>
+                  <h3 className="text-xl font-bold" id="vip-import-title">VIP guest snapshot</h3>
+                  <p className={`${ui.muted} mt-2`}>
+                    Upload the latest complete guest list for the selected concert.
+                  </p>
+                </div>
+                {detail ? <span className={ui.statusBadge}>{detail.eventCode}</span> : null}
+              </div>
+
+              <div className={`${ui.alertWarning} mt-4`}>
+                Guests missing from a valid CSV are deactivated for this concert. If any row is invalid, deactivation is skipped to protect the existing list.
+              </div>
+
               <div className="mt-4 grid gap-4">
                 <label
-                  className={`grid gap-2 border border-dashed p-6 text-center cursor-pointer transition-colors ${
-                    dragActive ? "border-neutral-950 bg-neutral-100" : "border-neutral-500 hover:bg-neutral-50"
-                  }`}
+                  className={`grid min-h-36 cursor-pointer place-content-center gap-2 border border-dashed p-5 text-center transition-colors ${
+                    dragActive ? "border-ink bg-canvas" : "border-ink hover:bg-canvas"
+                  } ${!detail || importing || workspaceLoading ? "pointer-events-none opacity-50" : ""}`}
+                  aria-disabled={!detail || importing || workspaceLoading}
                   onDragEnter={handleDrag}
                   onDragLeave={handleDrag}
                   onDragOver={handleDrag}
                   onDrop={handleDrop}
                 >
-                  <span className="font-semibold text-neutral-900">Drag & Drop VIP CSV file here</span>
-                  <span className="text-xs text-neutral-600">or click to browse your files. CSV format must contain event_code, name, phone, zone columns.</span>
+                  <span className="font-semibold text-ink">Drop a VIP CSV here or choose a file</span>
+                  <span className="text-xs leading-5 text-ink/70">
+                    Required columns: event_code and phone. Optional: name, sponsor, zone. Maximum 5MB.
+                  </span>
                   <input
                     accept=".csv,text/csv"
                     className="hidden"
-                    disabled={importing}
+                    disabled={!detail || importing || workspaceLoading}
                     type="file"
                     onChange={handleVipCsvUpload}
                   />
                 </label>
 
-                <div className="flex items-center gap-4">
-                  <span className="text-sm text-neutral-500">Or process files from server folder:</span>
-                  <button
-                    className={`${ui.secondaryButton} ${ui.compactButton}`}
-                    disabled={importing}
-                    type="button"
-                    onClick={handleVipImport}
-                  >
-                    {importing ? "Importing..." : "Scan Directory"}
-                  </button>
-                </div>
+                {pendingVipFile && detail ? (
+                  <div className="border border-ink p-4" role="group" aria-label="Review VIP import">
+                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                      <div>
+                        <p className="font-semibold">{pendingVipFile.name}</p>
+                        <p className={`${ui.muted} mt-1`}>
+                          {formatFileSize(pendingVipFile.size)} / {detail.name} / {detail.eventCode}
+                        </p>
+                      </div>
+                      <span className={ui.statusBadge}>Ready to import</span>
+                    </div>
+                    <p className={`${ui.muted} mt-3`}>
+                      The backend will reject the file if any event_code points to another concert.
+                    </p>
+                    <div className={`${ui.actionRow} mt-4`}>
+                      <button
+                        className={ui.primaryButton}
+                        disabled={importing}
+                        type="button"
+                        onClick={() => void processVipFile(pendingVipFile)}
+                      >
+                        {importing ? "Importing..." : "Import snapshot"}
+                      </button>
+                      <button
+                        className={ui.ghostButton}
+                        disabled={importing}
+                        type="button"
+                        onClick={() => setPendingVipFile(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
-                {vipImportMessage ? <p className={`${ui.alertSuccess} mt-4`}>{vipImportMessage}</p> : null}
-                {vipImportError ? <p className={`${ui.alertError} mt-4`} role="alert">{vipImportError}</p> : null}
+                {vipImportMessage ? (
+                  <p className={vipImportNeedsAttention ? ui.alertWarning : ui.alertSuccess} role="status">
+                    {vipImportMessage}
+                  </p>
+                ) : null}
+                {vipImportError ? <p className={ui.alertError} role="alert">{vipImportError}</p> : null}
               </div>
 
               {vipSummaries.length > 0 ? (
                 <div className="mt-5">
-                  <h4 className="font-semibold text-sm mb-3">Import Summaries</h4>
+                  <h4 className="mb-3 text-sm font-semibold">Latest import result</h4>
                   <div className={ui.tableWrap}>
                     <table className={ui.table}>
                       <thead>
@@ -1388,12 +1483,12 @@ export default function AdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {vipSummaries.map((summary, idx) => (
-                          <tr key={idx}>
+                        {vipSummaries.map((summary) => (
+                          <tr key={`${summary.fileName}:${summary.archive}:${summary.message}`}>
                             <td>
-                              <span className="font-semibold block">{summary.fileName}</span>
+                              <span className="block font-semibold">{summary.fileName}</span>
                               {summary.archived && summary.archive ? (
-                                <span className="block text-xs text-neutral-500 mt-1">Archived to: {summary.archive}</span>
+                                <span className="mt-1 block text-xs text-ink/60">Archive: {summary.archive}</span>
                               ) : null}
                             </td>
                             <td>{summary.totalRows}</td>
@@ -1404,7 +1499,7 @@ export default function AdminDashboardPage() {
                             <td className={summary.errored > 0 ? "text-red-700 font-semibold" : ""}>
                               {summary.errored}
                             </td>
-                            <td>{summary.message || "-"}</td>
+                            <td className="min-w-64">{summary.message || "-"}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1415,74 +1510,133 @@ export default function AdminDashboardPage() {
             </section> : null}
 
             {activeSection === "vip" ? <section className={ui.panel} aria-labelledby="vip-directory-title">
-              <h3 className="text-xl font-bold" id="vip-directory-title">
-                VIP Guest Directory {detail ? `— ${detail.name}` : ""}
-              </h3>
-              <p className={`${ui.muted} mt-2`}>
-                Search and view the active list of imported VIP guests for this event.
-              </p>
+              <div className={ui.sectionHeading}>
+                <div>
+                  <h3 className="text-xl font-bold" id="vip-directory-title">VIP guest directory</h3>
+                  <p className={`${ui.muted} mt-2`}>
+                    {detail ? `${detail.name} / ${detail.eventCode}` : "Choose a concert to view its active guest list."}
+                  </p>
+                </div>
+                <span className={ui.statusBadge}>{vipGuests.length} active</span>
+              </div>
 
               {vipDirectoryMessage ? <p className={`${ui.alertSuccess} mt-4`}>{vipDirectoryMessage}</p> : null}
               {vipDirectoryError ? <p className={`${ui.alertError} mt-4`} role="alert">{vipDirectoryError}</p> : null}
-              
-              <div className="mt-4">
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <input
-                  className="w-full border border-neutral-500 bg-white px-3 py-2 text-base font-normal text-neutral-950 outline-none transition-colors focus:border-neutral-950"
+                  aria-label="Filter VIP guests"
+                  className="min-h-11 w-full border border-ink bg-white px-3 py-2 text-base font-normal text-ink outline-none transition-colors focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+                  disabled={!detail || vipDirectoryLoading}
                   placeholder="Filter by name, phone, sponsor, or zone..."
-                  type="text"
+                  type="search"
                   value={vipSearchQuery}
                   onChange={(e) => setVipSearchQuery(e.target.value)}
                 />
+                <button
+                  className={ui.secondaryButton}
+                  disabled={!detail || vipDirectoryLoading}
+                  type="button"
+                  onClick={() => detail && void refreshVipDirectory(detail.id)}
+                >
+                  {vipDirectoryLoading ? "Refreshing..." : "Refresh list"}
+                </button>
               </div>
+              <p className={`${ui.muted} mt-3`} aria-live="polite">
+                Showing {filteredVips.length} of {vipGuests.length} guests
+              </p>
 
               <div className="mt-5">
-                {filteredVips.length > 0 ? (
-                  <div className={ui.tableWrap}>
-                    <table className={ui.table}>
-                      <thead>
-                        <tr>
-                          <th>Name</th>
-                          <th>Phone</th>
-                          <th>Sponsor</th>
-                          <th>Zone</th>
-                          <th>Status</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredVips.map((vip) => (
-                          <tr key={vip.id}>
-                            <td>{vip.name}</td>
-                            <td>{vip.phoneMasked}</td>
-                            <td>{vip.sponsor || "-"}</td>
-                            <td>
-                              <span className={ui.statusBadge}>{vip.zone}</span>
-                            </td>
-                            <td>
-                              {vip.entered ? (
-                                <span className="inline-flex border border-neutral-950 bg-neutral-950 px-2 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-white">
-                                  Entered {vip.enteredAt ? formatDate(vip.enteredAt) : ""}
-                                </span>
-                              ) : (
-                                <span className={ui.statusBadge}>
-                                  Registered
-                                </span>
-                              )}
-                            </td>
-                            <td>
-                              <button
-                                className={`${ui.dangerButton} ${ui.compactButton}`}
-                                type="button"
-                                onClick={() => handleDeleteVip(vip.id, vip.name)}
-                              >
-                                Remove
-                              </button>
-                            </td>
+                {vipDirectoryLoading && vipGuests.length === 0 ? (
+                  <p className={ui.muted} role="status">Loading VIP guests...</p>
+                ) : filteredVips.length > 0 ? (
+                  <>
+                    <div className="grid gap-3 sm:hidden">
+                      {filteredVips.map((vip) => (
+                        <article className="border border-ink/30 p-4" key={vip.id}>
+                          <div className="flex items-start justify-between gap-3">
+                            <h4 className="font-semibold">{vip.name}</h4>
+                            {vip.entered ? (
+                              <span className="inline-flex shrink-0 border border-ink bg-ink px-2 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-white">
+                                Entered
+                              </span>
+                            ) : (
+                              <span className={`${ui.statusBadge} shrink-0`}>Registered</span>
+                            )}
+                          </div>
+                          <dl className="mt-4 grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+                            <dt className="text-ink/70">Phone</dt>
+                            <dd>{vip.phoneMasked}</dd>
+                            <dt className="text-ink/70">Sponsor</dt>
+                            <dd>{vip.sponsor || "-"}</dd>
+                            <dt className="text-ink/70">Zone</dt>
+                            <dd><span className={ui.statusBadge}>{vip.zone}</span></dd>
+                            {vip.enteredAt ? (
+                              <>
+                                <dt className="text-ink/70">Entered</dt>
+                                <dd>{formatDate(vip.enteredAt)}</dd>
+                              </>
+                            ) : null}
+                          </dl>
+                          <button
+                            className={`${ui.dangerButton} mt-4 w-full`}
+                            disabled={Boolean(deletingVipId)}
+                            type="button"
+                            onClick={() => handleDeleteVip(vip.id, vip.name)}
+                          >
+                            {deletingVipId === vip.id ? "Removing..." : "Remove guest"}
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                    <div className={`${ui.tableWrap} hidden sm:block`}>
+                      <table className={ui.table}>
+                        <thead>
+                          <tr>
+                            <th>Name</th>
+                            <th>Phone</th>
+                            <th>Sponsor</th>
+                            <th>Zone</th>
+                            <th>Status</th>
+                            <th>Actions</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {filteredVips.map((vip) => (
+                            <tr key={vip.id}>
+                              <td>{vip.name}</td>
+                              <td>{vip.phoneMasked}</td>
+                              <td>{vip.sponsor || "-"}</td>
+                              <td>
+                                <span className={ui.statusBadge}>{vip.zone}</span>
+                              </td>
+                              <td>
+                                {vip.entered ? (
+                                  <span className="inline-flex border border-ink bg-ink px-2 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-white">
+                                    Entered {vip.enteredAt ? formatDate(vip.enteredAt) : ""}
+                                  </span>
+                                ) : (
+                                  <span className={ui.statusBadge}>
+                                    Registered
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <button
+                                  className={`${ui.dangerButton} ${ui.compactButton}`}
+                                  disabled={Boolean(deletingVipId)}
+                                  type="button"
+                                  onClick={() => handleDeleteVip(vip.id, vip.name)}
+                                >
+                                  {deletingVipId === vip.id ? "Removing..." : "Remove"}
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 ) : (
                   <p className={ui.muted}>
                     {vipGuests.length === 0
@@ -1657,4 +1811,14 @@ function formatMoney(value: number) {
 
 function shortId(value: string) {
   return value.slice(0, 8);
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.ceil(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

@@ -51,6 +51,7 @@ typings/
 
 # Optional npm cache directory
 .npm
+.pnpm-store/
 
 # Optional eslint cache
 .eslintcache
@@ -75,6 +76,7 @@ typings/
 .env.test
 .env.production
 .env.local
+.env.infra
 .env.development.local
 .env.test.local
 .env.production.local
@@ -123,20 +125,59 @@ Thumbs.db
 *.swp
 *.swo
 
+# Eclipse / Buildship (Gradle import in Eclipse or VS Code Java tooling)
+.classpath
+.project
+.factorypath
+.apt_generated
+**/.settings/
+bin/
+
+# Playwright MCP local state
+.playwright-mcp/
+
 # Build output
 dist/
 build/
+.turbo/
+.vercel/
 
-# Expo local state
+# Expo and mobile build state
 .expo/
 **/.expo/
+**/.expo-shared/
+**/web-build/
+**/expo-env.d.ts
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+
+# Local runtime data and credentials
+api/keys/
+latest-valid-jwt.txt
+imports/
+temp/
+tmp/
+.tmp/
+~$*.docx
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
 
 # Gradle generated state
 .gradle/
 **/.gradle/
+**/.cxx/
+**/local.properties
+hs_err_pid*
+*.hprof
 
 # Ngrok
 ngrok/
-
-.venv
-report/
+# Teaching workspace (personal learning material, not project source)
+learn/

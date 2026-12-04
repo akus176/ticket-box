@@ -30,8 +30,8 @@ public class VipGuestService {
 
     public List<VipGuestResponse> search(UUID concertId, String query) {
         String trimmed = query == null ? "" : query.trim();
-        if (trimmed.length() < 2) {
-            return List.of();
+        if (trimmed.isEmpty()) {
+            return getVipGuestsByConcert(concertId);
         }
         String phoneQuery = phoneNormalizer.normalize(trimmed).orElse("");
         String foldedQuery = fold(trimmed);
@@ -48,7 +48,6 @@ public class VipGuestService {
                 where concert_id = ?
                   and active = true
                 order by entered asc, name asc
-                limit 200
                 """, this::mapGuestRow, concertId)
                 .stream()
                 .filter(guest -> fold(guest.name()).contains(foldedQuery)
@@ -72,7 +71,6 @@ public class VipGuestService {
                 where concert_id = ?
                   and active = true
                 order by name asc
-                limit 500
                 """, this::mapGuestRow, concertId)
                 .stream()
                 .map(this::toResponse)
