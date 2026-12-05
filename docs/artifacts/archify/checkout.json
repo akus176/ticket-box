@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "TicketBox successful checkout",
+    "output": "checkout.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/akus176/ticket-box.git",
+      "revision": "734ab4a47a7cc0559acfda3b848a8eed4589730b"
+    },
+    "viewBox": [
+      1060,
+      675
+    ],
+    "column_fit": "spread"
+  },
+  "participants": [
+    {
+      "id": "buyer",
+      "type": "external",
+      "label": "Buyer",
+      "sublabel": "Browser",
+      "sources": [
+        {
+          "path": "ticketbox-web/src/lib/audience-api.ts",
+          "line": 134,
+          "end_line": 149
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Next.js",
+      "sublabel": "Checkout",
+      "sources": [
+        {
+          "path": "ticketbox-web/src/lib/audience-api.ts",
+          "line": 134,
+          "end_line": 149
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Spring Boot",
+      "sublabel": "Purchase and payment",
+      "sources": [
+        {
+          "path": "api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java",
+          "line": 81,
+          "end_line": 115
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/payment/service/PaymentOrderService.java",
+          "line": 72,
+          "end_line": 148
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "Stock and orders",
+      "sources": [
+        {
+          "path": "api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java",
+          "line": 145,
+          "end_line": 203
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/payment/service/PaymentOrderService.java",
+          "line": 115,
+          "end_line": 146
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "external",
+      "label": "Payment provider",
+      "sublabel": "MoMo / VNPAY sandbox",
+      "sources": [
+        {
+          "path": "api/src/main/java/com/ticketbox/payment/controller/PaymentCallbackController.java"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": "step-1",
+      "from": "buyer",
+      "to": "web",
+      "label": "Choose quantity",
+      "y": 160,
+      "variant": "default"
+    },
+    {
+      "id": "step-2",
+      "from": "web",
+      "to": "api",
+      "label": "Purchase with idempotency key",
+      "y": 195,
+      "variant": "default"
+    },
+    {
+      "id": "step-3",
+      "from": "api",
+      "to": "db",
+      "label": "Reserve stock; create pending order",
+      "y": 230,
+      "variant": "default"
+    },
+    {
+      "id": "step-4",
+      "from": "db",
+      "to": "api",
+      "label": "Reservation committed",
+      "y": 265,
+      "variant": "return"
+    },
+    {
+      "id": "step-5",
+      "from": "api",
+      "to": "gateway",
+      "label": "Create checkout URL",
+      "y": 300,
+      "variant": "default"
+    },
+    {
+      "id": "step-6",
+      "from": "gateway",
+      "to": "api",
+      "label": "Return checkout URL",
+      "y": 335,
+      "variant": "return"
+    },
+    {
+      "id": "step-7",
+      "from": "api",
+      "to": "web",
+      "label": "Order and checkout URL",
+      "y": 370,
+      "variant": "return"
+    },
+    {
+      "id": "step-8",
+      "from": "buyer",
+      "to": "gateway",
+      "label": "Complete payment",
+      "y": 405,
+      "variant": "default"
+    },
+    {
+      "id": "step-9",
+      "from": "gateway",
+      "to": "api",
+      "label": "Send signed notification",
+      "y": 440,
+      "variant": "default"
+    },
+    {
+      "id": "step-10",
+      "from": "api",
+      "to": "db",
+      "label": "Mark paid; issue tickets; queue email",
+      "y": 475,
+      "variant": "default"
+    },
+    {
+      "id": "step-11",
+      "from": "web",
+      "to": "api",
+      "label": "Read order and tickets",
+      "y": 510,
+      "variant": "default"
+    },
+    {
+      "id": "step-12",
+      "from": "api",
+      "to": "web",
+      "label": "Confirmed order and tickets",
+      "y": 545,
+      "variant": "return"
+    }
+  ]
+}

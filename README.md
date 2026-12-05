@@ -4,17 +4,7 @@ TicketBox is a Spring Boot, Next.js, PostgreSQL, Redis, and Nginx ticketing plat
 
 ## Architecture at a glance
 
-```mermaid
-flowchart TB
-    WebUser["Buyer / organizer browser"] --> Proxy["Nginx"]
-    Checker["Expo checker app"] -->|"Online requests and scan sync"| Proxy
-    Proxy -->|"Web pages"| Web["Next.js web"]
-    Proxy -->|"API requests"| API["Spring Boot modular monolith"]
-    API --> DB[("PostgreSQL: orders, stock, tickets")]
-    API --> Redis[("Redis: waiting room, cache, rate limits")]
-    API -->|"Checkout setup"| Payment["MoMo / VNPAY sandbox"]
-    Payment -->|"Payment callback"| Proxy
-```
+![TicketBox runtime architecture](docs/artifacts/archify/runtime.svg)
 
 One Spring Boot process handles the backend. PostgreSQL holds booking state; Redis meters entry and serves fast reads. The diagram focuses on booking and check-in access, so it omits AI and email integrations.
 

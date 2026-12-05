@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "TicketBox runtime architecture",
+    "output": "runtime.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/akus176/ticket-box.git",
+      "revision": "734ab4a47a7cc0559acfda3b848a8eed4589730b"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "Buyer / organizer",
+      "sublabel": "Web browser",
+      "sources": [
+        {
+          "path": "ticketbox-web/src/lib/audience-api.ts",
+          "line": 134,
+          "end_line": 149
+        }
+      ]
+    },
+    {
+      "id": "checker",
+      "type": "external",
+      "label": "Venue checker",
+      "sublabel": "Expo app",
+      "sources": [
+        {
+          "path": "ticketbox-checker/src/screens/SyncTab.tsx"
+        }
+      ]
+    },
+    {
+      "id": "proxy",
+      "type": "cloud",
+      "label": "Nginx",
+      "sublabel": "Shared entry point",
+      "sources": [
+        {
+          "path": "nginx/nginx.conf"
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Next.js",
+      "sublabel": "Ticketing interface",
+      "sources": [
+        {
+          "path": "docker-compose.yml"
+        },
+        {
+          "path": "ticketbox-web/src/lib/audience-api.ts",
+          "line": 134,
+          "end_line": 149
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Spring Boot",
+      "sublabel": "Modular monolith",
+      "sources": [
+        {
+          "path": "docker-compose.yml"
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java",
+          "line": 81,
+          "end_line": 115
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/payment/service/PaymentOrderService.java",
+          "line": 72,
+          "end_line": 148
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "Booking system of record",
+      "sources": [
+        {
+          "path": "api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java",
+          "line": 156,
+          "end_line": 203
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "Queue, cache and limits",
+      "sources": [
+        {
+          "path": "docker-compose.yml"
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/ticket/service/TicketPurchaseService.java",
+          "line": 127,
+          "end_line": 143
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "external",
+      "label": "MoMo / VNPAY",
+      "sublabel": "Sandbox payment gateways",
+      "sources": [
+        {
+          "path": "docker-compose.yml"
+        },
+        {
+          "path": "api/src/main/java/com/ticketbox/payment/controller/PaymentCallbackController.java"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "client-proxy",
+      "from": "client",
+      "to": "proxy",
+      "label": "Open site"
+    },
+    {
+      "id": "checker-proxy",
+      "from": "checker",
+      "to": "proxy",
+      "label": "Sync scans"
+    },
+    {
+      "id": "proxy-web",
+      "from": "proxy",
+      "to": "web",
+      "label": "Web pages"
+    },
+    {
+      "id": "proxy-api",
+      "from": "proxy",
+      "to": "api",
+      "label": "API traffic"
+    },
+    {
+      "id": "api-db",
+      "from": "api",
+      "to": "db",
+      "label": "Orders and stock"
+    },
+    {
+      "id": "api-redis",
+      "from": "api",
+      "to": "redis",
+      "label": "Queue and cache"
+    },
+    {
+      "id": "api-provider",
+      "from": "api",
+      "to": "provider",
+      "label": "Checkout setup"
+    },
+    {
+      "id": "provider-proxy",
+      "from": "provider",
+      "to": "proxy",
+      "label": "Payment callback",
+      "variant": "dashed"
+    }
+  ]
+}

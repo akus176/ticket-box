@@ -1,0 +1,456 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "TicketBox core booking tables",
+    "output": "booking-erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/akus176/ticket-box.git",
+      "revision": "734ab4a47a7cc0559acfda3b848a8eed4589730b"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapY": 56,
+    "gapX": 95
+  },
+  "entities": [
+    {
+      "id": "users",
+      "label": "users",
+      "tag": "accounts",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "email",
+          "type": "varchar(320)"
+        },
+        {
+          "name": "password_hash",
+          "type": "text"
+        },
+        {
+          "name": "role",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "auth_version",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V1__create_users.sql"
+        },
+        {
+          "path": "api/src/main/resources/db/migration/V22__add_checker_account_status.sql"
+        }
+      ]
+    },
+    {
+      "id": "concerts",
+      "label": "concerts",
+      "tag": "catalog",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(255)"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "venue",
+          "type": "varchar(255)"
+        },
+        {
+          "name": "event_date",
+          "type": "timestamptz"
+        },
+        {
+          "name": "status",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "event_code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "artist_bio",
+          "type": "text"
+        },
+        {
+          "name": "artist_bio_draft",
+          "type": "text"
+        },
+        {
+          "name": "bio_status",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "bio_error",
+          "type": "text"
+        },
+        {
+          "name": "bio_generation_id",
+          "type": "bigint"
+        },
+        {
+          "name": "artist_pdf_uri",
+          "type": "text"
+        },
+        {
+          "name": "seat_map_svg",
+          "type": "text"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "references": "users.id",
+          "key": "fk"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V3__create_concerts.sql"
+        }
+      ]
+    },
+    {
+      "id": "ticket_types",
+      "label": "ticket_types",
+      "tag": "catalog",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "concert_id",
+          "type": "uuid",
+          "references": "concerts.id",
+          "key": "fk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(120)"
+        },
+        {
+          "name": "zone",
+          "type": "varchar(80)"
+        },
+        {
+          "name": "price",
+          "type": "numeric(12, 2)"
+        },
+        {
+          "name": "total_quantity",
+          "type": "integer"
+        },
+        {
+          "name": "remaining_quantity",
+          "type": "integer"
+        },
+        {
+          "name": "sale_opens_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "per_user_limit",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V4__create_ticket_types.sql"
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "label": "orders",
+      "tag": "booking",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": "users.id",
+          "key": "fk"
+        },
+        {
+          "name": "concert_id",
+          "type": "uuid",
+          "references": "concerts.id",
+          "key": "fk"
+        },
+        {
+          "name": "status",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "idempotency_key",
+          "type": "text"
+        },
+        {
+          "name": "payment_provider",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "payment_ref",
+          "type": "text"
+        },
+        {
+          "name": "refund_reason",
+          "type": "text"
+        },
+        {
+          "name": "refunded_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "refunded_by",
+          "type": "uuid",
+          "references": "users.id",
+          "key": "fk"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "paid_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "reminder_sent_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V5__create_orders.sql"
+        },
+        {
+          "path": "api/src/main/resources/db/migration/V23__add_reminder_sent_at_to_orders.sql"
+        }
+      ]
+    },
+    {
+      "id": "order_items",
+      "label": "order_items",
+      "tag": "booking",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "references": "orders.id",
+          "key": "fk"
+        },
+        {
+          "name": "ticket_type_id",
+          "type": "uuid",
+          "references": "ticket_types.id",
+          "key": "fk"
+        },
+        {
+          "name": "quantity",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V6__create_order_items.sql"
+        }
+      ]
+    },
+    {
+      "id": "tickets",
+      "label": "tickets",
+      "tag": "issuance",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "references": "orders.id",
+          "key": "fk"
+        },
+        {
+          "name": "ticket_type_id",
+          "type": "uuid",
+          "references": "ticket_types.id",
+          "key": "fk"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "references": "users.id",
+          "key": "fk"
+        },
+        {
+          "name": "qr_token",
+          "type": "text"
+        },
+        {
+          "name": "issued_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "api/src/main/resources/db/migration/V7__create_tickets.sql"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "concerts-created_by",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "users",
+      "to": "concerts"
+    },
+    {
+      "id": "ticket_types-concert_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "concerts",
+      "to": "ticket_types"
+    },
+    {
+      "id": "orders-user_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "users",
+      "to": "orders"
+    },
+    {
+      "id": "orders-concert_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "concerts",
+      "to": "orders"
+    },
+    {
+      "id": "orders-refunded_by",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": true,
+      "toOptional": true,
+      "from": "users",
+      "to": "orders"
+    },
+    {
+      "id": "order_items-order_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "orders",
+      "to": "order_items"
+    },
+    {
+      "id": "order_items-ticket_type_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "ticket_types",
+      "to": "order_items"
+    },
+    {
+      "id": "tickets-order_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "orders",
+      "to": "tickets"
+    },
+    {
+      "id": "tickets-ticket_type_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "ticket_types",
+      "to": "tickets"
+    },
+    {
+      "id": "tickets-user_id",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "fromOptional": false,
+      "toOptional": true,
+      "from": "users",
+      "to": "tickets"
+    }
+  ]
+}

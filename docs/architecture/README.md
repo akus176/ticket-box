@@ -6,6 +6,13 @@ Start with the [system overview](../../README.md#architecture-at-a-glance), then
 
 The reservation transaction commits **before** the API asks the payment provider for a checkout URL. A reservation reduces available inventory, but it does not issue a ticket.
 
+![Successful checkout from purchase request to ticket confirmation](../artifacts/archify/checkout.svg)
+
+The Archify view shows the success path. The expanded sequence below also shows admission, purchase retries, and failure branches.
+
+<details>
+<summary>Expanded Mermaid view</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -51,28 +58,28 @@ sequenceDiagram
     end
 ```
 
+</details>
+
 **What prevents overselling?** PostgreSQL decrements `ticket_types.remaining_quantity` only if the row has enough stock. With one ticket left and two buyers each requesting one, only one update can succeed; the other affects zero rows and returns a conflict. The Redis waiting room controls how many buyers enter checkout, not who gets the last ticket. A displayed availability count is not a reservation.
 
 ## 2. Order lifecycle
 
 An expired reservation releases inventory. If a verified success arrives afterward, the system flags the payment for manual refund rather than reissuing a ticket from stock that may already be sold.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> PENDING: Reservation committed
-    PENDING --> PAID: Verified success
-    PENDING --> FAILED: Checkout setup error or verified failure
-    PENDING --> EXPIRED: Reservation timed out
-    EXPIRED --> REFUND_REQUIRED: Verified late success
-    REFUND_REQUIRED --> REFUNDED: Organizer records manual refund
-```
+![Pending, paid, failed, expired, refund required, and refunded order states](../artifacts/archify/order-status.svg)
 
 This diagram follows the standard checkout and late-payment path. The service also recognizes `PENDING_CONFIRMATION` and attempts provider reconciliation before expiring an order already in that state. An invalid callback does not change the order. A repeated success for an already paid order returns without issuing tickets again. `REFUNDED` records an organizer action; TicketBox does not move the money through a refund API.
 
 ## 3. Booking ERD
 
 Selected columns and foreign keys from the Flyway migrations. Payment state is stored on `orders`; this is not the full database schema.
+
+![Foreign keys and columns of the core TicketBox booking tables](../artifacts/archify/booking-erd.svg)
+
+The Archify ERD shows the full columns of six core tables. The expanded ERD below also includes idempotency and the notification outbox.
+
+<details>
+<summary>Expanded Mermaid view</summary>
 
 ```mermaid
 erDiagram
@@ -127,7 +134,11 @@ erDiagram
     }
 ```
 
+</details>
+
 An `order_items` row records the requested quantity. Individual `tickets` are issued after payment. The idempotency claim can exist before its order reference is populated; the outbox records purchase confirmation for asynchronous delivery.
+
+[Editable Archify source files and exports](../artifacts/archify/README.md)
 
 ## Where to verify this in code
 
