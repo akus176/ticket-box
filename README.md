@@ -2,6 +2,24 @@
 
 TicketBox is a Spring Boot, Next.js, PostgreSQL, Redis, and Nginx ticketing platform with organizer concert management, audience purchase flow, signed QR tickets, checker gate APIs, offline check-in sync, VIP CSV import, payment callbacks, AI artist bio review, caching, rate limiting, notifications, and sale-open waiting queues.
 
+## Architecture at a glance
+
+```mermaid
+flowchart TB
+    WebUser["Buyer / organizer browser"] --> Proxy["Nginx"]
+    Checker["Expo checker app"] -->|"Online requests and scan sync"| Proxy
+    Proxy -->|"Web pages"| Web["Next.js web"]
+    Proxy -->|"API requests"| API["Spring Boot modular monolith"]
+    API --> DB[("PostgreSQL: orders, stock, tickets")]
+    API --> Redis[("Redis: waiting room, cache, rate limits")]
+    API -->|"Checkout setup"| Payment["MoMo / VNPAY sandbox"]
+    Payment -->|"Payment callback"| Proxy
+```
+
+One Spring Boot process handles the backend. PostgreSQL holds booking state; Redis meters entry and serves fast reads. The diagram focuses on booking and check-in access, so it omits AI and email integrations.
+
+[Booking sequence, payment states, and database ERD](docs/architecture/README.md) · [Full documentation](docs/README.md)
+
 ## 1. Customer Web Portal
 
 A Next.js-powered responsive web interface designed for a seamless booking experience under high-traffic events:
